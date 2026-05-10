@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>數學特工：方程解碼器 (進階版)</title>
+    <style>
+        :root {
+            --bg-color: #f0f4f8;
+            --card-bg: #ffffff;
+            --text-primary: #1e293b;
+            --text-secondary: #64748b;
+            --btn-var: #3b82f6;     
+            --btn-num: #10b981;     
+            --btn-op: #f59e0b;      
+            --btn-action: #6366f1;  
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            margin: 0; padding: 20px;
+            display: flex; flex-direction: column; align-items: center;
+            min-height: 100vh; box-sizing: border-box; touch-action: manipulation;
+        }
+        #game-container {
+            background: var(--card-bg); width: 100%; max-width: 650px;
+            border-radius: 20px; padding: 25px; box-shadow: 0 10px 25px rgba(0,0,0,0.05);
+            text-align: center;
+        }
+        .header-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+        .difficulty { font-size: 18px; font-weight: bold; color: #f59e0b; background: #fef3c7; padding: 5px 15px; border-radius: 20px; }
+        
+        .question-box { text-align: left; background: #f8fafc; padding: 20px; border-radius: 15px; border-left: 6px solid var(--btn-action); margin-bottom: 25px; position: relative; }
+        .zh-text { font-size: 22px; font-weight: bold; color: var(--text-primary); margin-bottom: 10px; line-height: 1.5; }
+        .en-text { font-size: 16px; color: var(--text-secondary); font-style: italic; margin-bottom: 15px; }
+        
+        /* 語音按鈕設計 */
+        .speak-btn {
+            background: #e0e7ff; color: #4338ca; border: none; padding: 10px 20px;
+            font-size: 18px; font-weight: bold; border-radius: 12px; cursor: pointer;
+            display: flex; align-items: center; gap: 8px; width: 100%; justify-content: center;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05); transition: 0.2s;
+        }
+        .speak-btn:active { transform: scale(0.97); background: #c7d2fe; }
+
+        #answer-zone {
+            display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;
+            min-height: 60px; padding: 15px; background: #e2e8f0;
+            border-radius: 15px; margin-bottom: 20px; border: 2px dashed #cbd5e1;
+        }
+        
+        #bank-zone {
+            display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;
+            margin-bottom: 30px;
+        }
+
+        .block {
+            padding: 12px 20px; font-size: 24px; font-weight: bold; color: white;
+            border-radius: 12px; border: none; cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1); transition: transform 0.1s;
+        }
+        .block:active { transform: scale(0.92); }
+        .type-var { background-color: var(--btn-var); }
+        .type-num { background-color: var(--btn-num); }
+        .type-op { background-color: var(--btn-op); }
+        .type-empty { background: transparent; box-shadow: none; border: 2px dashed #94a3b8; color: transparent; pointer-events: none; }
+
+        .controls { display: flex; gap: 15px; justify-content: center; }
+        .action-btn {
+            padding: 15px 35px; font-size: 20px; font-weight: bold; color: white;
+            background: var(--btn-action); border: none; border-radius: 15px; cursor: pointer;
+        }
+        .clear-btn { background: #ef4444; }
+
+        #feedback { font-size: 22px; font-weight: bold; margin-top: 20px; height: 35px; }
+        .correct { color: #10b981; }
+        .wrong { color: #ef4444; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div class="header-row">
+        <h2>🧩 方程解碼器</h2>
+        <div id="diff-badge" class="difficulty">⭐ 難度</div>
+    </div>
+    
+    <div class="question-box">
+        <div id="q-zh" class="zh-text">載入中...</div>
+        <div id="q-en" class="en-text">Loading...</div>
+        <button class="speak-btn" onclick="speakQuestion()">🔊 讀出中文題目</button>
+    </div>
+
+    <p style="color: var(--text-secondary); font-weight: bold; font-size: 18px;">將方塊排入框內組成方程：</p>
+    
+    <div id="answer-zone"></div>
+    <div id="bank-zone"></div>
+
+    <div id="feedback"></div>
+
+    <div class="controls">
+        <button class="action-btn clear-btn" onclick="clearAnswer()">清除</button>
+        <button class="action-btn" onclick="checkAnswer()">檢查</button>
+    </div>
+</div>
+
+<script>
+    // 題庫設計：混合1步與2步方程
+    const questions = [
+        // Level 1: 一步方程 (簡單)
+        {
+            level: "⭐ 基礎",
+            zh: "一盒朱古力有 y 粒，妹妹吃了 5 粒後，剩下 12 粒。",
+            en: "A box has y chocolates. Sister ate 5. 12 are left.",
+            options: [ {val: 'y', type: 'var'}, {val: '5', type: 'num'}, {val: '12', type: 'num'}, {val: '-', type: 'op'}, {val: '+', type: 'op'}, {val: '=', type: 'op'} ],
+            answer: ['y', '-', '5', '=', '12']
+        },
+        {
+            level: "⭐ 基礎",
+            zh: "每個蘋果售 x 元，買 4 個蘋果，共付了 20 元。",
+            en: "Each apple costs $x. Bought 4 apples. Total paid is $20.",
+            options: [ {val: 'x', type: 'var'}, {val: '4', type: 'num'}, {val: '20', type: 'num'}, {val: '×', type: 'op'}, {val: '÷', type: 'op'}, {val: '=', type: 'op'} ],
+            answer: ['x', '×', '4', '=', '20']
+        },
+        // Level 2: 兩步方程 (進階 - 乘減混合 / 除加混合)
+        {
+            level: "⭐⭐ 進階",
+            zh: "哥哥有 a 元，買了 2 把尺，每把售 5 元，最後剩下 10 元。",
+            en: "Brother had $a. Bought 2 rulers at $5 each. $10 left.",
+            options: [ {val: 'a', type: 'var'}, {val: '2', type: 'num'}, {val: '5', type: 'num'}, {val: '10', type: 'num'}, {val: '×', type: 'op'}, {val: '-', type: 'op'}, {val: '=', type: 'op'} ],
+            answer: ['a', '-', '2', '×', '5', '=', '10']
+        },
+        {
+            level: "⭐⭐ 進階",
+            zh: "老師有 k 粒糖果，平均分給 4 組學生，每組再額外得到 2 粒，現在每組有 8 粒。",
+            en: "k candies divided by 4 groups. Each gets 2 extra. Now each has 8.",
+            options: [ {val: 'k', type: 'var'}, {val: '4', type: 'num'}, {val: '2', type: 'num'}, {val: '8', type: 'num'}, {val: '÷', type: 'op'}, {val: '+', type: 'op'}, {val: '=', type: 'op'} ],
+            answer: ['k', '÷', '4', '+', '2', '=', '8']
+        },
+        {
+            level: "⭐⭐ 進階",
+            zh: "買了 3 本筆記簿，每本售 m 元，付一張 100 元紙幣，找回 40 元。",
+            en: "Bought 3 notebooks at $m each. Paid $100. Change is $40.",
+            options: [ {val: '100', type: 'num'}, {val: 'm', type: 'var'}, {val: '3', type: 'num'}, {val: '40', type: 'num'}, {val: '-', type: 'op'}, {val: '×', type: 'op'}, {val: '=', type: 'op'} ],
+            answer: ['100', '-', 'm', '×', '3', '=', '40']
+        }
+    ];
+
+    let currentQIdx = 0;
+    let currentAnswer = [];
+    let bankOptions = [];
+
+    function initGame() {
+        loadQuestion();
+    }
+
+    function shuffle(array) {
+        return array.sort(() => Math.random() - 0.5);
+    }
+
+    function loadQuestion() {
+        const q = questions[currentQIdx];
+        document.getElementById('q-zh').innerText = q.zh;
+        document.getElementById('q-en').innerText = q.en;
+        document.getElementById('diff-badge').innerText = q.level;
+        document.getElementById('feedback').innerText = "";
+        
+        currentAnswer = [];
+        bankOptions = shuffle([...q.options]);
+        
+        renderBlocks();
+    }
+
+    // 廣東話語音功能
+    function speakQuestion() {
+        const text = questions[currentQIdx].zh;
+        // 為了讀得自然啲，將英文變數讀做相應發音
+        let spokenText = text.replace(/y/g, "wai").replace(/x/g, "ex").replace(/a/g, "A").replace(/k/g, "K").replace(/m/g, "M");
+        
+        const utterance = new SpeechSynthesisUtterance(spokenText);
+        utterance.lang = 'zh-HK'; // 設定為香港廣東話
+        utterance.rate = 0.9;     // 稍微讀慢少少，方便理解
+        window.speechSynthesis.speak(utterance);
+    }
+
+    function renderBlocks() {
+        const answerZone = document.getElementById('answer-zone');
+        const bankZone = document.getElementById('bank-zone');
+        
+        answerZone.innerHTML = '';
+        bankZone.innerHTML = '';
+
+        if (currentAnswer.length === 0) {
+            let emptyDiv = document.createElement('div');
+            emptyDiv.className = 'block type-empty';
+            emptyDiv.innerText = '[ 放這裏 ]';
+            answerZone.appendChild(emptyDiv);
+        } else {
+            currentAnswer.forEach((blockObj, index) => {
+                let btn = createBlockBtn(blockObj);
+                btn.onclick = () => removeFromAnswer(index, blockObj);
+                answerZone.appendChild(btn);
+            });
+        }
+
+        bankOptions.forEach((blockObj, index) => {
+            if (blockObj !== null) {
+                let btn = createBlockBtn(blockObj);
+                btn.onclick = () => addToAnswer(index, blockObj);
+                bankZone.appendChild(btn);
+            } else {
+                let placeholder = document.createElement('div');
+                placeholder.className = 'block type-empty';
+                placeholder.innerText = ' ';
+                bankZone.appendChild(placeholder);
+            }
+        });
+    }
+
+    function createBlockBtn(blockObj) {
+        let btn = document.createElement('button');
+        btn.className = `block type-${blockObj.type}`;
+        btn.innerText = blockObj.val;
+        return btn;
+    }
+
+    function addToAnswer(bankIndex, blockObj) {
+        currentAnswer.push(blockObj);
+        bankOptions[bankIndex] = null;
+        renderBlocks();
+    }
+
+    function removeFromAnswer(ansIndex, blockObj) {
+        currentAnswer.splice(ansIndex, 1);
+        let emptyIdx = bankOptions.indexOf(null);
+        if (emptyIdx !== -1) { bankOptions[emptyIdx] = blockObj; } 
+        else { bankOptions.push(blockObj); }
+        renderBlocks();
+    }
+
+    function clearAnswer() {
+        loadQuestion();
+    }
+
+    function checkAnswer() {
+        const q = questions[currentQIdx];
+        const userAnswerString = currentAnswer.map(b => b.val).join('');
+        const correctAnswerString = q.answer.join('');
+        const feedback = document.getElementById('feedback');
+
+        // 簡單驗證邏輯：對付乘法交換律 (e.g. 2*5 同 5*2)
+        let isCorrect = false;
+        if (userAnswerString === correctAnswerString) {
+            isCorrect = true;
+        } else {
+            // 嘗試容許某些變形 (如 m*3 變 3*m)
+            let altAns1 = correctAnswerString.replace("m×3", "3×m").replace("2×5", "5×2").replace("x×4", "4×x");
+            if (userAnswerString === altAns1) isCorrect = true;
+        }
+
+        if (isCorrect) {
+            feedback.innerText = "✨ 完美解碼！好嘢！ ✨";
+            feedback.className = "correct";
+            // 答對有獎勵音效
+            let winSound = new SpeechSynthesisUtterance("好嘢答對啦");
+            winSound.lang = 'zh-HK';
+            window.speechSynthesis.speak(winSound);
+
+            setTimeout(() => {
+                currentQIdx = (currentQIdx + 1) % questions.length;
+                loadQuestion();
+            }, 2000);
+        } else {
+            feedback.innerText = "❌ 排位唔啱喎，不如㩒掣聽多次題目？";
+            feedback.className = "wrong";
+        }
+    }
+
+    window.onload = initGame;
+</script>
+</body>
+</html>
